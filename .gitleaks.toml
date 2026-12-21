@@ -1,0 +1,23 @@
+title = "flowbridge gitleaks config"
+
+[extend]
+useDefault = true                    # keep the full built-in ruleset
+
+[allowlist]                          # v8.25+: [[allowlists]]
+description = "false positives"
+paths = ['''\.gitleaks\.toml''']     # don't scan our own config (it carries rule regexes)
+
+# Add-on rules only add coverage: each id is unique and prefixed (jw-), so no
+# built-in rule is overridden. The built-in generic-api-key misses prefix-less
+# secrets whose value contains a stopword; prefix-anchored rules do not.
+[[rules]]
+id = "jw-openrouter-key"
+description = "OpenRouter API key (sk-or-v1-)"
+regex = '''sk-or-v1-[0-9a-f]{64}'''
+keywords = ["sk-or-v1-"]
+
+[[rules]]
+id = "jw-anthropic-key"
+description = "Anthropic API key"
+regex = '''\bsk-ant-[A-Za-z0-9]{2,12}-[A-Za-z0-9_-]{80,120}\b'''
+keywords = ["sk-ant-"]
