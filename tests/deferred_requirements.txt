@@ -1,0 +1,12 @@
+# Requirements about the container image, its deployment and its performance. Their tests come
+# with the image. tools/check_requirements.py accepts that these have no test yet, and it fails
+# when one of them has a test and is still listed here.
+RUN-8
+DEP-1
+DEP-2
+DEP-3
+DEP-4
+DEP-5
+DEP-6
+PERF-1
+PERF-2

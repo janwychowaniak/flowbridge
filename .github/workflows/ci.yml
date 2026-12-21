@@ -1,0 +1,35 @@
+name: ci
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions: { contents: read }
+env:
+  UV_PYTHON_PREFERENCE: only-managed    # the newest 3.12 that this uv knows, not the runner's own
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      # actions are pinned to commit SHAs, since tags move; bump deliberately:
+      #   git ls-remote --tags https://github.com/astral-sh/setup-uv
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with: { persist-credentials: false }
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with: { version: 0.13.9 }
+      - run: uv sync --locked
+      - run: uv run --no-sync ruff check .
+      - run: uv run --no-sync ruff format --check .
+      - run: uv run --no-sync mypy
+      - run: uv run --no-sync pytest --junitxml=report.xml
+      - run: uv run --no-sync python -m tools.check_requirements report.xml
+  mutations:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with: { persist-credentials: false }
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with: { version: 0.13.9 }
+      - run: uv sync --locked
+      - run: uv run --no-sync python -m tools.check_mutations
