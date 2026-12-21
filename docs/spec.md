@@ -74,14 +74,14 @@ routes:
 - **CFG-3** Every value must fit the table. A rule's value must suit its operator: a non-empty list of strings, numbers, booleans or nulls for `in` and `contains_any`; a number for `less_than` and `greater_than`; and a string, number, boolean or null for `equals` and `not_equals`.
 - **CFG-4** A field path is one or more keys joined by dots, and a key is any non-empty text without a dot. A path does not index into arrays.
 - **CFG-5** Mapping keys are strings. A key that YAML reads as another type, such as `404:` or `true:`, is an error; write it in quotes.
-- **CFG-6** Mapping values are absolute `http` or `https` URLs.
+- **CFG-6** Mapping values are absolute `http` or `https` URLs. A URL with user information (`user:password@`) is an error, because FlowBridge would not send it (FWD-2).
 - **CFG-7** The YAML is read strictly. A repeated key is an error, and so is a non-finite number (`.nan`, `.inf`) and, in rule values, an unquoted scalar that only YAML 1.1 reads as a boolean or a number, such as `yes`, `no`, `on`, `off`, `010` or `1:30`.
 
 ## 3. HTTP interface
 
 - **HTTP-1** `POST /webhook` takes an event (sections 4 to 8).
 - **HTTP-2** `GET /health` answers 200 with `{"status": "ok", "version": "<version>"}` within 100 ms, also under the load of PERF-1.
-- **HTTP-3** `GET /config` answers 200 with the configuration as FlowBridge understood it: validated, with defaults filled in, and with any user information and query in the destination URLs masked.
+- **HTTP-3** `GET /config` answers 200 with the configuration as FlowBridge understood it: validated, with defaults filled in, and with any query in the destination URLs masked.
 - **HTTP-4** `GET /stats` answers 200 with the counters of section 9.
 - **HTTP-5** `HEAD` is allowed wherever `GET` is. Any other path answers 404, and a known path with another method, `OPTIONS` included, answers 405 with an `Allow` header.
 - **HTTP-6** FlowBridge's own responses, which means every response that is not a destination's, are JSON and carry the request ID in the `X-Request-ID` header. The results of `/webhook` and every error also carry it in the body, as `request_id`.
@@ -191,7 +191,8 @@ The HTTP server answers on its own a request it cannot parse, such as a malforme
 - **LOG-4** What is logged, with the `event` value in brackets:
   - at start, at `info` (`start`): the version, the numbers of rules and routes, the threads and the port; and at `warning` (`all_dropped`) when the rule list is empty and `default_action` is `drop`, since then every event is dropped;
   - an invalid configuration, at `error` with `CONFIG_ERROR` (`config_error`), before the exit of RUN-5;
-  - every `POST /webhook` request, exactly once, at `info` (`request`), with `outcome` (`forwarded`, `dropped`, `unrouted`, `rejected`, `failed` or `error`), `status` (the status the caller gets) and `duration_ms`; when a route was found, also `route` (its index), `key` (the mapping key) and `destination_host`; for a rejected, failed or erroneous request, also `category` and `error_class`;
+  - a configuration that `--validate-only` found valid, at `info` (`config_valid`);
+  - every `POST /webhook` request, exactly once, at `info` (`request`), with `outcome` (`forwarded`, `dropped`, `unrouted`, `rejected`, `failed` or `error`), `status` (the status the caller gets) and `duration_ms`; when a route was found, also `route` (its index), `key` (the mapping key) and `destination_host`; for a rejected, failed or erroneous request, also `category` and `error_class`, which is the error code of RSP-2 for a rejected request and otherwise the class of the underlying error, such as `ConnectionRefusedError`;
   - a rejected request, also at `warning` with `PAYLOAD_ERROR` (`rejected`);
   - an unrouted event, also at `warning` (`unrouted`);
   - a missing field or a type mismatch during filtering and routing, at `debug` (`field`);
