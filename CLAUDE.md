@@ -40,10 +40,12 @@ CI runs all of it on every push and pull request.
 ## Structure
 
 `cli` reads the configuration (`config`, on top of `strictyaml`) and hands it to `server`, which
-runs gunicorn from code: one worker process with threads. `app` holds the endpoints and the way of
-an event: `events` parses it, `filtering` and `routing` decide (pure functions), `headers` and
-`forwarding` carry it out. `stats` and `logs` are used by all.
+runs gunicorn from code: one worker process with threads, in a subclass of gunicorn's own worker
+(`worker`). `app` holds the endpoints and the way of an event: `events` parses it, `filtering` and
+`routing` decide (pure functions), `headers` and `forwarding` carry it out. `stats` and `logs` are
+used by all.
 
 The reasons for what looks roundabout stand in the docstrings: why every forward has a thread and a
-connection of its own (`forwarding`), why requests' `Session` is not used (`forwarding`), and what
-gunicorn would otherwise log or take from the environment (`server`).
+connection of its own and why requests' `Session` is not used (`forwarding`), why gunicorn's worker
+is subclassed (`worker`), and what gunicorn would otherwise log or take from the environment
+(`server`).

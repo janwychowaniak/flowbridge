@@ -5,6 +5,9 @@
 Each defect is put into a copy of the project, and the test that should notice it runs there. The
 same tests first run in an unchanged copy, where they have to pass. Words select the defects whose
 requirement or file contains one of them.
+
+A defect counts as caught whenever its test fails, also because of a slip in the defect itself,
+such as a misspelt name. So look once at why the test of a new defect fails.
 """
 
 import os
