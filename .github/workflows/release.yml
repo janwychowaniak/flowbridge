@@ -55,8 +55,8 @@ jobs:
           docker push "$IMAGE:latest"
           docker image inspect --format '{{index .RepoDigests 0}}' "$FLOWBRIDGE_IMAGE" >> "$GITHUB_STEP_SUMMARY"
 
-  # What a stranger gets: a clean machine without credentials pulls the released image. It fails
-  # as long as the package on GHCR is private, which a new one is.
+  # What a stranger gets: a clean machine pulls the released image without credentials, so this
+  # also fails when the package on GHCR is not public.
   quick-start:
     needs: publish
     runs-on: ubuntu-24.04
