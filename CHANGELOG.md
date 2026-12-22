@@ -2,7 +2,11 @@
 
 The notes of a version are the message of its tag and the text of its release on GitHub. Here they stand beside the digests that the version was published under. A tag is never pushed again, so a correction to its notes comes here, as an erratum.
 
-## 0.1.1 — unreleased
+## 0.1.1 — 2026-12-23
+
+`ghcr.io/janwychowaniak/flowbridge@sha256:d9a10c6c31e5c9436aace3bbbc1c224a1cdb328deb340bda246ce5df7dc9bf1c`
+
+Configuration digest `sha256:27262ac6793c223c76069e0c2d0761d382d257e4be7a24cf79ebffd9b7731334`, which is the image's Id on Docker's `overlay2` image store, after a pull and after loading the archive alike. On the containerd image store the Id is the digest above after a pull. After loading the archive it is `sha256:c50874ab59a9fb0fa645cc4dcbe70838179d8b17014fb99d964ab2705a3cccc1`, the archive's own manifest. Python 3.12.16.
 
 Every release now comes with files for hosts that cannot reach GHCR. The service itself works as in 0.1.0.
 
