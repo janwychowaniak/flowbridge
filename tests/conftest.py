@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.support import containers
 from tests.support.service import Service, Settings
 from tests.support.stand_in import StandIn
 
@@ -38,6 +39,12 @@ def start_service(tmp_path_factory: pytest.TempPathFactory) -> Iterator[StartSer
 
     yield start
     for service in started:
-        if service.process.poll() is None:
-            service.process.kill()
-            service.process.wait()
+        service.kill()
+
+
+@pytest.fixture(scope="session")
+def image() -> str:
+    """The image under test. A test that asks for it is skipped when there is none."""
+    if not containers.IMAGE:
+        pytest.skip("FLOWBRIDGE_IMAGE names no image to test")
+    return containers.IMAGE

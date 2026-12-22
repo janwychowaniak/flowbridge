@@ -35,8 +35,7 @@ def _service(_stand_in: StandIn, tmp_path_factory: pytest.TempPathFactory) -> It
     )
     service = Service(tmp_path_factory.mktemp("shared"), content)
     yield service
-    service.process.kill()
-    service.process.wait()
+    service.kill()
 
 
 @pytest.fixture

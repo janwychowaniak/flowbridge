@@ -1,0 +1,24 @@
+# Passes on the events about finished tasks and drops the rest. Each kind goes to a hook of its
+# own. docs/spec.md describes every key (section 2).
+
+general:
+  route_timeout: 5 # seconds for the whole forward, at most 10
+
+server:
+  host: 0.0.0.0 # inside the container; compose.yaml decides who can reach it
+  allowed_hosts: [flowbridge] # the name that callers in other containers use
+
+filtering:
+  default_action: drop # what happens to an event that the rules do not let through
+  conditions:
+    logic: AND
+    rules:
+      - field: type
+        operator: in
+        value: [task.completed, task.failed]
+
+routes:
+  - field: type
+    mappings:
+      task.completed: http://worker:8080/hooks/completed
+      task.failed: http://worker:8080/hooks/failed

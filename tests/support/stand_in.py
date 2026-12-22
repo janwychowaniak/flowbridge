@@ -1,6 +1,13 @@
-"""A stand-in destination: a small HTTP server on raw sockets, so that tests see and send bytes."""
+"""A stand-in destination: a small HTTP server on raw sockets, so that tests see and send bytes.
+
+    python stand_in.py
+
+runs it on port 8080 of every address, for a container of its own. It answers every request at
+once, except those for /silent, which it never answers.
+"""
 
 import contextlib
+import signal
 import socket
 import threading
 import time
@@ -36,11 +43,11 @@ class Received:
 class StandIn:
     """Records every request and answers by its path."""
 
-    def __init__(self) -> None:
+    def __init__(self, host: str = "127.0.0.1", port: int = 0) -> None:
         self.answers: dict[str, Answer] = {}
         self.requests: list[Received] = []
         self.connections = 0
-        self._listener = socket.create_server(("127.0.0.1", 0))
+        self._listener = socket.create_server((host, port))
         self.port: int = self._listener.getsockname()[1]
         threading.Thread(target=self._accept, daemon=True).start()
 
@@ -164,3 +171,8 @@ def cut_off(partial: bytes) -> Answer:
         connection.shutdown(socket.SHUT_WR)
 
     return cut
+
+
+if __name__ == "__main__":
+    StandIn("", 8080).answers["/silent"] = never
+    signal.pause()

@@ -1,8 +1,9 @@
 name: ci
 on:
-  push:
+  push: { branches: ["**"] }            # not tags: a release calls this workflow itself
   pull_request:
   workflow_dispatch:
+  workflow_call:
 permissions: { contents: read }
 env:
   UV_PYTHON_PREFERENCE: only-managed    # the newest 3.12 that this uv knows, not the runner's own
@@ -21,8 +22,29 @@ jobs:
       - run: uv run --no-sync ruff check .
       - run: uv run --no-sync ruff format --check .
       - run: uv run --no-sync mypy
-      - run: uv run --no-sync pytest --junitxml=report.xml
+      - run: uv run --no-sync pytest
+  # The same tests on the image, and with them the ones that need it. Together they have to cover
+  # every requirement. The loads are short here, and a release takes them in full.
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      FLOWBRIDGE_IMAGE: flowbridge:ci
+      FLOWBRIDGE_LOAD_SECONDS: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with: { persist-credentials: false }
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with: { version: 0.13.9 }
+      - run: uv sync --locked
+      # the classic builder, so that a machine without BuildKit can build the image too
+      - run: DOCKER_BUILDKIT=0 docker build --tag "$FLOWBRIDGE_IMAGE" .
+      - run: uv run --no-sync pytest -rP --junitxml=report.xml
       - run: uv run --no-sync python -m tools.check_requirements report.xml
+      - name: The README's quick start, on this image under the name that the example gives
+        run: |
+          docker tag "$FLOWBRIDGE_IMAGE" "$(docker compose -f examples/compose.yaml config --images | sort -u)"
+          uv run --no-sync python -m tools.quick_start
   mutations:
     runs-on: ubuntu-24.04
     timeout-minutes: 15

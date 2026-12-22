@@ -1,0 +1,10 @@
+# Adds to compose.yaml what a caller on the host itself needs: the port, on the host's loopback
+# only. FlowBridge has no authentication, so do not publish it more widely: a port published on
+# all interfaces is open to the network, past ufw and firewalld. Docker Engines before 28 open
+# even a loopback port to other machines on the same network.
+#
+#   docker compose -f compose.yaml -f compose.host.yaml up --detach --wait
+
+services:
+  flowbridge:
+    ports: ["127.0.0.1:${FLOWBRIDGE_PORT:-8000}:8000"]

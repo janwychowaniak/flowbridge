@@ -1,4 +1,7 @@
-"""Runs FlowBridge as a process of its own, the way it runs in production."""
+"""Runs FlowBridge as a process of its own, the way it runs in production.
+
+With FLOWBRIDGE_IMAGE that process is a container of the image (`tests/support/containers.py`).
+"""
 
 import json
 import os
@@ -7,13 +10,16 @@ import socket
 import subprocess
 import sys
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
-from tests.support.client import JSON, Answer, Fields, send
+from tests.support import containers
+from tests.support.client import JSON, Answer, Fields, send, send_raw
 
 COMMAND = str(Path(sys.executable).with_name("flowbridge"))
+# A request that leaves an entry of its own kind in the log: no test sends this version of HTTP.
+MARK, MARK_IN_THE_LOG = b"GET / HTTP/9.9\r\n\r\n", '"error_class": "InvalidHTTPVersion"'
 
 type Settings = dict[str, Any]
 
@@ -47,6 +53,35 @@ def free_port() -> int:
         return port
 
 
+def wait_until(condition: Callable[[], object], seconds: float = 5) -> None:
+    deadline = time.monotonic() + seconds
+    while not condition():
+        assert time.monotonic() < deadline, "the condition did not come true"
+        time.sleep(0.01)
+
+
+def command(
+    config: Path,
+    *options: str,
+    container: str = "",
+    environment: Mapping[str, str] | None = None,
+) -> list[str | Path]:
+    """The command line that runs FlowBridge with this configuration file.
+
+    A container shares the host's network, so that everything is on one loopback, as it is without
+    containers.
+    """
+    if not containers.IMAGE:
+        return [COMMAND, "--config", config, *options]
+    return [
+        *("docker", "run", "--rm", "--network=host", *containers.HARDENING),
+        f"--name={container or containers.unique('command')}",
+        f"--volume={config}:{containers.CONFIG}:ro",
+        *(f"--env={name}={value}" for name, value in (environment or {}).items()),
+        *(containers.IMAGE, *options),
+    ]
+
+
 class Service:
     """A running FlowBridge."""
 
@@ -56,11 +91,13 @@ class Service:
         self.settings = content
         self.port: int = content["server"]["port"]
         self.config_path = write(folder / "flowbridge.yaml", content)
+        self.container = containers.unique("service") if containers.IMAGE else ""
+        self._marks = 0
         self._log_path = folder / "stdout.log"
         self._error_path = folder / "stderr.log"
         with self._log_path.open("wb") as log, self._error_path.open("wb") as errors:
             self.process = subprocess.Popen(
-                [COMMAND, "--config", self.config_path],
+                command(self.config_path, container=self.container, environment=environment),
                 stdout=log,
                 stderr=errors,
                 env={**os.environ, **(environment or {})},
@@ -68,8 +105,7 @@ class Service:
         try:
             self._wait_until_ready()
         except BaseException:
-            self.process.kill()
-            self.process.wait()
+            self.kill()
             raise
 
     def _wait_until_ready(self) -> None:
@@ -97,6 +133,19 @@ class Service:
         return counters
 
     def log_text(self) -> str:
+        """What FlowBridge has logged so far.
+
+        A container's output comes through Docker, a little later than the response to a request.
+        So a mark follows it, and once the mark is in the log, everything before it is as well.
+        """
+        if self.container and self.process.poll() is None:
+            self._marks += 1
+            send_raw(self.port, MARK)
+            wait_until(lambda: self._written().count(MARK_IN_THE_LOG) == self._marks)
+        lines = self._written().splitlines(keepends=True)
+        return "".join(line for line in lines if MARK_IN_THE_LOG not in line)
+
+    def _written(self) -> str:
         return self._log_path.read_text(encoding="utf-8")
 
     def error_text(self) -> str:
@@ -120,5 +169,21 @@ class Service:
 
     def stop(self, *, within: float = 20) -> int:
         """Stops the service as `docker stop` does and returns its exit code."""
+        # The docker command passes the signal on; it and the container's removal take a moment.
         self.process.send_signal(signal.SIGTERM)
-        return self.process.wait(within)
+        return self.process.wait(within + 2 if self.container else within)
+
+    def kill(self) -> None:
+        """Ends the service at once, if it still runs."""
+        if self.container:
+            containers.remove(self.container)
+        if self.process.poll() is None:
+            self.process.kill()
+        self.process.wait()
+
+    def main_pid(self) -> int:
+        """The process that gets the signals, by its number on the host."""
+        if not self.container:
+            return self.process.pid
+        pid: int = containers.inspect(self.container)["State"]["Pid"]
+        return pid

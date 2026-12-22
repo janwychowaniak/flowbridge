@@ -379,8 +379,13 @@ def run(
     return subprocess.run(
         [sys.executable, "-m", "pytest", "-x", "-q", "-p", "no:cacheprovider", *tests],
         cwd=place,
-        # The installed package is the original, and the copy has to come before it.
-        env={**os.environ, "PYTHONPATH": str(place), "PYTHONDONTWRITEBYTECODE": "1"},
+        # The installed package is the original, and the copy has to come before it. The tests
+        # must not test an image either, because it holds no defect.
+        env={
+            **{name: value for name, value in os.environ.items() if name != "FLOWBRIDGE_IMAGE"},
+            "PYTHONPATH": str(place),
+            "PYTHONDONTWRITEBYTECODE": "1",
+        },
         capture_output=True,
         text=True,
         check=False,

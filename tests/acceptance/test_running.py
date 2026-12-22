@@ -5,7 +5,6 @@ import socket
 import subprocess
 import threading
 import time
-from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -13,21 +12,14 @@ import pytest
 
 from tests.conftest import StartService
 from tests.support import stand_in as answers
-from tests.support.service import COMMAND, Service, settings, write
+from tests.support.service import Service, command, settings, wait_until, write
 from tests.support.stand_in import DEFAULT_ANSWER, StandIn
 
 EVENT = {"type": "task.one"}
 
 
-def wait_until(condition: Callable[[], object], seconds: float = 5) -> None:
-    deadline = time.monotonic() + seconds
-    while not condition():
-        assert time.monotonic() < deadline, "the condition did not come true"
-        time.sleep(0.01)
-
-
 def children(service: Service) -> list[str]:
-    pid = service.process.pid
+    pid = service.main_pid()
     return Path(f"/proc/{pid}/task/{pid}/children").read_text().split()
 
 
@@ -77,9 +69,7 @@ def test_run_4_a_change_takes_effect_after_a_restart(
 @pytest.mark.parametrize("option", [[], ["--validate-only"]], ids=["serve", "validate"])
 def test_run_5_an_invalid_configuration_ends_the_command(tmp_path: Path, option: list[str]) -> None:
     path = write(tmp_path / "config.yaml", settings({"a": "not a URL"}))
-    result = subprocess.run(
-        [COMMAND, "--config", path, *option], capture_output=True, timeout=30, check=False
-    )
+    result = subprocess.run(command(path, *option), capture_output=True, timeout=30, check=False)
     assert result.returncode == 1
     (line,) = result.stdout.splitlines()
     entry = json.loads(line)
@@ -90,7 +80,7 @@ def test_run_5_an_invalid_configuration_ends_the_command(tmp_path: Path, option:
 
 def test_run_2_validate_only_ends_the_command_with_0(tmp_path: Path) -> None:
     path = write(tmp_path / "config.yaml", settings({"a": "http://worker-a.example.net/"}))
-    subprocess.run([COMMAND, "--config", path, "--validate-only"], timeout=30, check=True)
+    subprocess.run(command(path, "--validate-only"), timeout=30, check=True)
 
 
 def test_run_6_sigterm_lets_the_requests_in_progress_finish(

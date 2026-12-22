@@ -1,0 +1,59 @@
+# FlowBridge for callers and destinations that run as containers. It joins their networks and
+# publishes no port, so only the containers on those networks can reach it.
+#
+#   docker compose up --detach --wait
+#
+# When a caller runs on the host itself, add compose.host.yaml.
+
+name: flowbridge
+
+services:
+  flowbridge:
+    image: &image ghcr.io/janwychowaniak/flowbridge:0.1.0
+    networks: [callers, destinations]
+    volumes:
+      - type: bind
+        source: ./config.yaml # the container's user, UID 10001, has to be able to read it
+        target: /etc/flowbridge/config.yaml
+        read_only: true
+        bind:
+          create_host_path: false
+    # FlowBridge writes no files and needs no privileges.
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # The image has Python and no curl. The port is server.port of config.yaml.
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - |
+          import http.client
+          connection = http.client.HTTPConnection("127.0.0.1", 8000, timeout=3)
+          connection.request("GET", "/health")
+          raise SystemExit(connection.getresponse().status != 200)
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+      start_interval: 1s
+    # The log goes to stdout only. This driver rotates it, and Docker's default does not.
+    logging:
+      driver: local
+    # At least general.route_timeout plus 10 seconds, so that requests in progress can finish.
+    stop_grace_period: 20s
+    restart: unless-stopped
+
+  # Stands in for your destinations: it answers every event with what it received.
+  worker:
+    image: *image # for the Python in it
+    entrypoint: [python, /worker.py]
+    init: true # passes on the signal to stop
+    networks: [destinations]
+    volumes: ["./worker.py:/worker.py:ro"]
+
+# Networks that belong to other Compose projects get `external: true` and their `name` here.
+networks:
+  callers:
+  destinations:

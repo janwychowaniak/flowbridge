@@ -1,0 +1,8 @@
+# Only what is listed here reaches the build, so no local configuration can end up in a layer.
+*
+!flowbridge/
+!LICENSE
+!README.md
+!pyproject.toml
+!uv.lock
+**/__pycache__

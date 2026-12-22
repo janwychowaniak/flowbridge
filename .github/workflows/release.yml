@@ -1,0 +1,67 @@
+name: release
+# A tag vX.Y.Z on main publishes ghcr.io/janwychowaniak/flowbridge:X.Y.Z and points latest at it.
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+permissions: { contents: read }
+concurrency: { group: release }         # one at a time, since all of them move latest
+env:
+  UV_PYTHON_PREFERENCE: only-managed
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  # The image that is pushed is the very image that all the tests ran on, the loads of five
+  # minutes included. Nothing is pushed when any of them fails.
+  publish:
+    needs: ci
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions: { contents: read, packages: write }
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}
+    steps:
+      # pinned like in ci.yml
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0                # main's history, for the check of the tag
+          persist-credentials: false
+      - name: The tag is on main and names the version of the package
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          echo "FLOWBRIDGE_IMAGE=$IMAGE:$version" >> "$GITHUB_ENV"
+          git merge-base --is-ancestor HEAD origin/main ||
+            { echo "::error::$GITHUB_REF_NAME is not on main"; exit 1; }
+          package=$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
+          [ "$package" = "$version" ] ||
+            { echo "::error::pyproject.toml has the version $package"; exit 1; }
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with: { version: 0.13.9 }
+      - run: uv sync --locked
+      - run: |
+          DOCKER_BUILDKIT=0 docker build --tag "$FLOWBRIDGE_IMAGE" \
+            --label org.opencontainers.image.version="${GITHUB_REF_NAME#v}" \
+            --label org.opencontainers.image.revision="$(git rev-parse HEAD)" .
+      - run: uv run --no-sync pytest -rP --junitxml=report.xml
+      - run: uv run --no-sync python -m tools.check_requirements report.xml
+      # The credential comes only now, after everything that runs code of others.
+      - name: Push the image
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker push "$FLOWBRIDGE_IMAGE"
+          docker tag "$FLOWBRIDGE_IMAGE" "$IMAGE:latest"
+          docker push "$IMAGE:latest"
+          docker image inspect --format '{{index .RepoDigests 0}}' "$FLOWBRIDGE_IMAGE" >> "$GITHUB_STEP_SUMMARY"
+
+  # What a stranger gets: a clean machine without credentials pulls the released image. It fails
+  # as long as the package on GHCR is private, which a new one is.
+  quick-start:
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with: { persist-credentials: false }
+      - run: python3 -m tools.quick_start
