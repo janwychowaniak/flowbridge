@@ -9,7 +9,7 @@ name: flowbridge
 
 services:
   flowbridge:
-    image: &image ghcr.io/janwychowaniak/flowbridge:0.1.0
+    image: &image ghcr.io/janwychowaniak/flowbridge:0.1.1
     networks: [callers, destinations]
     volumes:
       - type: bind

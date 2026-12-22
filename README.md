@@ -112,6 +112,18 @@ Multiply the events a second that such a destination can get by `route_timeout`,
 - **The log.** FlowBridge writes JSON lines to stdout and no files, so rotation is Docker's job. The example uses the `local` driver, because the default one keeps everything. Event bodies, header fields and full destination URLs never appear in the log.
 - **Stopping.** FlowBridge finishes the requests in progress first, so its grace period has to be at least `route_timeout` plus 10 seconds.
 
+### Without GHCR
+
+From 0.1.1 on, every [release](https://github.com/janwychowaniak/flowbridge/releases) also has the image as a file, for hosts that cannot reach the registry. With the archive and its checksum in one folder:
+
+```sh
+sha256sum --check flowbridge-0.1.1.tar.gz.sha256
+docker load --input flowbridge-0.1.1.tar.gz
+docker image inspect --format '{{.Id}}' ghcr.io/janwychowaniak/flowbridge:0.1.1
+```
+
+The Id has to be the one that [CHANGELOG.md](CHANGELOG.md) records for the version. It depends on Docker's image store: on `overlay2` it is the configuration digest, and on the containerd store the manifest digest of the archive. `docker info` shows `io.containerd.snapshotter.v1` for the latter.
+
 ## HTTP interface
 
 | Request | Response |

@@ -1,10 +1,13 @@
 name: release
-# A tag vX.Y.Z on main publishes ghcr.io/janwychowaniak/flowbridge:X.Y.Z and points latest at it.
+# An annotated tag vX.Y.Z on main publishes ghcr.io/janwychowaniak/flowbridge:X.Y.Z, points latest
+# at it, and makes a release on GitHub with the tag's message and the image as an archive.
 on:
   push:
     tags: ["v[0-9]+.[0-9]+.[0-9]+"]
 permissions: { contents: read }
 concurrency: { group: release }         # one at a time, since all of them move latest
+defaults:
+  run: { shell: bash }                  # named, it runs with pipefail, which the default lacks
 env:
   UV_PYTHON_PREFERENCE: only-managed
 jobs:
@@ -18,6 +21,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions: { contents: read, packages: write }
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
+      configuration: ${{ steps.push.outputs.configuration }}
     env:
       IMAGE: ghcr.io/${{ github.repository }}
     steps:
@@ -35,6 +41,15 @@ jobs:
           package=$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
           [ "$package" = "$version" ] ||
             { echo "::error::pyproject.toml has the version $package"; exit 1; }
+      # The tag is fetched as it was pushed, since a checkout can leave a copy without its message.
+      - name: The tag is annotated, and its message is the version's notes in the changelog
+        run: |
+          git fetch --no-tags --force origin "+refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+          [ "$(git cat-file -t "refs/tags/$GITHUB_REF_NAME")" = tag ] ||
+            { echo "::error::$GITHUB_REF_NAME is not an annotated tag"; exit 1; }
+          notes=$(python3 -m tools.release_notes "${GITHUB_REF_NAME#v}")
+          [ "$(git tag --list --format='%(contents)' "$GITHUB_REF_NAME")" = "$notes" ] ||
+            { echo "::error::the message of $GITHUB_REF_NAME is not what tools.release_notes prints"; exit 1; }
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with: { version: 0.13.9 }
       - run: uv sync --locked
@@ -44,16 +59,70 @@ jobs:
             --label org.opencontainers.image.revision="$(git rev-parse HEAD)" .
       - run: uv run --no-sync pytest -rP --junitxml=report.xml
       - run: uv run --no-sync python -m tools.check_requirements report.xml
-      # The credential comes only now, after everything that runs code of others.
+      # The credential comes only now, after everything that runs code of others. The summary has
+      # what the changelog gets after the release. The configuration digest is read from the
+      # registry, because the Id that this machine shows depends on its image store.
       - name: Push the image
+        id: push
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          python=$(docker run --rm --entrypoint=python "$FLOWBRIDGE_IMAGE" -c 'import platform; print(platform.python_version())')
           echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           docker push "$FLOWBRIDGE_IMAGE"
           docker tag "$FLOWBRIDGE_IMAGE" "$IMAGE:latest"
           docker push "$IMAGE:latest"
-          docker image inspect --format '{{index .RepoDigests 0}}' "$FLOWBRIDGE_IMAGE" >> "$GITHUB_STEP_SUMMARY"
+          digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$FLOWBRIDGE_IMAGE")
+          digest=${digest#*@}
+          configuration=$(docker manifest inspect "$IMAGE@$digest" |
+            python3 -c 'import json, sys; print(json.load(sys.stdin)["config"]["digest"])')
+          printf '%s\n' "digest=$digest" "configuration=$configuration" >> "$GITHUB_OUTPUT"
+          printf '%s\n' "- registry digest: \`$digest\`" "- Python $python" >> "$GITHUB_STEP_SUMMARY"
+
+  # The release on GitHub, with the published image as an archive for hosts that cannot reach
+  # GHCR. Only this job may write to the repository. When it fails, re-run it alone: running the
+  # whole workflow again would publish the version a second time.
+  archive:
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions: { contents: write }
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}
+      DIGEST: ${{ needs.publish.outputs.digest }}
+      CONFIGURATION: ${{ needs.publish.outputs.configuration }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with: { persist-credentials: false }
+      - name: Save the image as it was published, and load it back
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          docker pull "$IMAGE@$DIGEST"
+          docker tag "$IMAGE@$DIGEST" "$IMAGE:$version"
+          .github/scripts/archive-image.sh "$IMAGE" "$version" "$CONFIGURATION" | tee archive.log
+          grep '^- ' archive.log >> "$GITHUB_STEP_SUMMARY"
+      - name: Make the release, or bring it up to date
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          python3 -m tools.release_notes "$version" > notes.txt
+          files=("flowbridge-$version.tar.gz" "flowbridge-$version.tar.gz.sha256")
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release edit "$GITHUB_REF_NAME" --notes-file notes.txt
+            gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "${files[@]}" \
+              --verify-tag --title "$GITHUB_REF_NAME" --notes-file notes.txt
+          fi
+      - name: What GitHub shows is what was sent
+        run: |
+          [ "$(gh release view "$GITHUB_REF_NAME" --json body --jq .body)" = "$(cat notes.txt)" ] ||
+            { echo "::error::the release has other notes than the tag"; exit 1; }
+          mkdir downloaded
+          gh release download "$GITHUB_REF_NAME" --dir downloaded
+          cd downloaded
+          sha256sum --check ./*.sha256
 
   # What a stranger gets: a clean machine pulls the released image without credentials, so this
   # also fails when the package on GHCR is not public.

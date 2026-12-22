@@ -41,6 +41,8 @@ jobs:
       - run: DOCKER_BUILDKIT=0 docker build --tag "$FLOWBRIDGE_IMAGE" .
       - run: uv run --no-sync pytest -rP --junitxml=report.xml
       - run: uv run --no-sync python -m tools.check_requirements report.xml
+      - name: The archive that a release makes of the image, and the way back
+        run: .github/scripts/archive-image.sh flowbridge ci -
       - name: The README's quick start, on this image under the name that the example gives
         run: |
           docker tag "$FLOWBRIDGE_IMAGE" "$(docker compose -f examples/compose.yaml config --images | sort -u)"

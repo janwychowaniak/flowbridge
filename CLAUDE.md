@@ -46,9 +46,23 @@ CI runs all of it on every push and pull request.
 
 ## Releases
 
-A tag `vX.Y.Z` on `main` runs `.github/workflows/release.yml`: the whole CI, all tests on the image
-with the loads in full, the push to GHCR, and the README's quick start on a clean machine. Before
-the tag, `pyproject.toml`, `uv.lock` (`uv lock`) and `examples/compose.yaml` get the new version.
+1. On `main`, `pyproject.toml`, `uv.lock` (`uv lock`) and `examples/compose.yaml` get the new
+   version, and `CHANGELOG.md` gets an entry with its notes. The notes have no headings.
+2. The tag takes its message from that entry, once CI is green:
+
+   ```sh
+   uv run python -m tools.release_notes X.Y.Z > notes.txt
+   git tag --annotate --cleanup=verbatim --file=notes.txt vX.Y.Z && git push origin vX.Y.Z
+   ```
+
+3. `.github/workflows/release.yml` runs the whole CI and all tests on the image, with the loads in
+   full. Then it pushes that image to GHCR, makes the release on GitHub with the notes and the
+   image as an archive, and runs the README's quick start on a clean machine. A job that fails after
+   the push is re-run alone.
+4. The date and the digests from the run's summary go into the entry.
+
+A tag is never pushed again, not even to correct its message, because the version could then come
+out under another digest. A correction goes into the changelog, as an erratum after the notes.
 
 ## Structure
 
