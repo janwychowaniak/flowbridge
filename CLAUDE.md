@@ -19,10 +19,11 @@ uv run python -m tools.check_mutations # deliberate defects, all of which the te
 docker build -t flowbridge:dev .       # the image; the next lines test it, and need Docker
 export FLOWBRIDGE_IMAGE=flowbridge:dev FLOWBRIDGE_LOAD_SECONDS=30
 uv run pytest --junitxml=report.xml && uv run python -m tools.check_requirements report.xml
-uv run python -m tools.quick_start     # the README's, with the image that examples/ names
+
+uv run python -m tools.quick_start     # the README's, on the published image that examples/ names
 ```
 
-CI runs all of it on every push and pull request.
+CI runs all of it on every push and pull request, the quick start on the image that it has built.
 
 ## Conventions
 
@@ -47,7 +48,8 @@ CI runs all of it on every push and pull request.
 ## Releases
 
 1. On `main`, `pyproject.toml`, `uv.lock` (`uv lock`) and `examples/compose.yaml` get the new
-   version, and `CHANGELOG.md` gets an entry with its notes. The notes have no headings.
+   version, and `CHANGELOG.md` gets an entry with its notes. The notes have no headings. The
+   README's example of loading an archive stays at 0.1.1.
 2. The tag takes its message from that entry, once CI is green:
 
    ```sh
@@ -62,20 +64,22 @@ CI runs all of it on every push and pull request.
 4. The date and the digests from the run's summary go into the entry.
 
 A tag is never pushed again, not even to correct its message, because the version could then come
-out under another digest. A correction goes into the changelog, as an erratum after the notes.
+out under another digest. A correction goes into the changelog, as an erratum after the notes. The
+exception is a tag whose run ended before the image was pushed: nothing came out under it, so it may
+be deleted and made again.
 
 ## Structure
 
 `cli` reads the configuration (`config`, on top of `strictyaml`) and hands it to `server`, which
 runs gunicorn from code: one worker process with threads, in a subclass of gunicorn's own worker
 (`worker`). `app` holds the endpoints and the way of an event: `events` parses it, `filtering` and
-`routing` decide (pure functions), `headers` and `forwarding` carry it out. `stats` and `logs` are
-used by all.
+`routing` decide (pure functions), `headers` and `forwarding` carry it out. `app` counts in `stats`,
+and `app`, `cli` and `server` write through `logs`.
 
 The `Dockerfile` builds the image. `examples/` holds the deployment that section 12 of the
 specification describes, with a small worker in the place of a destination.
 
-The reasons for what looks roundabout stand in the docstrings: why every forward has a thread and a
-connection of its own and why requests' `Session` is not used (`forwarding`), why gunicorn's worker
-is subclassed (`worker`), and what gunicorn would otherwise log or take from the environment
-(`server`).
+The reasons for what looks roundabout stand in the docstrings and comments: why every forward has a
+thread and a connection of its own and why requests' `Session` is not used (`forwarding`), why
+gunicorn's worker is subclassed (`worker`), and what gunicorn would otherwise log or take from the
+environment (`server`).
